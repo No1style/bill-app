@@ -156,7 +156,7 @@ export function renderLedgerRows(filtered, hideAmounts, hasAnyInMonth) {
     .join('');
 }
 
-export function renderListView({ state, allRecords, monthRecs, budget, prefs }) {
+export function renderListView({ state, allRecords, monthRecs, budget, prefs, savings }) {
   const hide = prefs.hideAmounts;
   const { expenseCents, incomeCents, expenseCount, incomeCount, byCategoryCents } = getMonthTotals(monthRecs);
   const balanceCents = incomeCents - expenseCents;
@@ -260,6 +260,26 @@ export function renderListView({ state, allRecords, monthRecs, budget, prefs }) 
     : '';
 
   const meterClass = budgetPct >= 100 ? 'is-over' : budgetPct >= 80 ? 'is-warn' : '';
+  const topInsight = savings?.topInsight || null;
+  const insightStripHtml = topInsight
+    ? `
+      <div class="insight-strip ${topInsight.priority === 'high' ? 'is-high' : ''}" data-rise style="--i:1">
+        <div class="insight-strip-body">
+          <span class="insight-strip-icon">${iconSvg('spark', 16)}</span>
+          <div class="insight-strip-text">
+            <strong>省钱洞察</strong> · ${escapeHtml(topInsight.title)}
+          </div>
+        </div>
+        <div class="insight-strip-actions">
+          <button type="button" class="btn btn-ink insight-go-btn" data-goto-savings="1">
+            <span>查看省钱方案</span>
+            ${iconSvg('arrowRight', 15)}
+          </button>
+          <button type="button" class="text-link-btn" data-dismiss-advice="${escapeHtml(topInsight.id)}" aria-label="本月忽略此条建议">忽略</button>
+        </div>
+      </div>
+    `
+    : '';
 
   return `
     ${alertHtml}
@@ -304,6 +324,7 @@ export function renderListView({ state, allRecords, monthRecs, budget, prefs }) 
         </div>
       </div>
     </section>
+    ${insightStripHtml}
 
     ${
       monthRecs.length
@@ -359,7 +380,7 @@ export function renderListView({ state, allRecords, monthRecs, budget, prefs }) 
   `;
 }
 
-export function renderStatsView({ state, allRecords, monthRecs, prefs, shiftMonth }) {
+export function renderStatsView({ state, allRecords, monthRecs, prefs, shiftMonth, savings }) {
   const hide = prefs.hideAmounts;
   const { expenseCents, incomeCents, byCategoryCents } = getMonthTotals(monthRecs);
 
@@ -435,6 +456,176 @@ export function renderStatsView({ state, allRecords, monthRecs, prefs, shiftMont
           <span class="hero-month-text">按月对比</span>
         </div>
         ${renderMonthlyTrendChart(series, hide)}
+      </div>
+    </section>
+
+    ${renderSavingsSection({ state, prefs, savings })}
+  `;
+}
+
+function renderSavingsSection({ state, prefs, savings }) {
+  const hide = prefs.hideAmounts;
+  const s = savings.summary;
+  const fixedSet = new Set(prefs.fixedCategories || []);
+
+  let goalFeedback = '设置本月存钱目标后，自动反推每日弹性开销上限。';
+  if (s.goalStatus === 'need-income') {
+    goalFeedback = '已设定目标，记入本月工资或收入后即可自动反推存钱进度。';
+  } else if (s.goalStatus === 'on-track') {
+    goalFeedback = `进展良好：按当前消费节奏，月底预计结余 ${moneyText(s.projectedBalanceCents, hide)}，可达成存钱目标。`;
+  } else if (s.goalStatus === 'at-risk') {
+    const capPart =
+      s.dailyFlexibleCapCents !== null
+        ? `剩余每天弹性花销需控制在 ${moneyText(s.dailyFlexibleCapCents, hide)} 以内。`
+        : '建议调紧弹性分类预算。';
+    goalFeedback = `当前缺口 ${moneyText(s.goalGapCents, hide)}：${capPart}`;
+  }
+
+  const fixedGridHtml = EXPENSE_CATEGORIES.map((cat) => {
+    const isFixed = fixedSet.has(cat.name);
+    return `
+      <button
+        type="button"
+        class="fixed-toggle-btn ${isFixed ? 'is-fixed' : ''}"
+        data-toggle-fixed-cat="${escapeHtml(cat.name)}"
+        aria-pressed="${String(isFixed)}"
+      >
+        <span>${escapeHtml(cat.name)}</span>
+        <span class="fixed-toggle-tag">${isFixed ? '刚性' : '弹性'}</span>
+      </button>
+    `;
+  }).join('');
+
+  let adviceBodyHtml = '';
+  if (s.isColdStart) {
+    adviceBodyHtml = `
+      <div class="advice-empty">
+        <h3 class="sub-heading">数据积累中（再记 ${s.coldStartNeeded} 笔弹性支出解锁完整诊断）</h3>
+        <p class="empty-desc">为避免根据寥寥几笔账单生搬硬套，本地引擎会在本月积累至少 3 笔弹性支出（或触发预算 / 存钱目标预警）后输出可量化的省钱动作。</p>
+      </div>
+    `;
+  } else if (!savings.activeAdvice.length) {
+    adviceBodyHtml = `
+      <div class="advice-empty">
+        <h3 class="sub-heading">${savings.dismissedCount > 0 ? '本月建议已全部忽略' : '本月消费节奏健康'}</h3>
+        <p class="empty-desc">${
+          savings.dismissedCount > 0
+            ? '你已静音本月的全部省钱提醒，可随时点击下方按钮恢复查看。'
+            : '当前未检测到预算透支风险、高频拿铁因子或环比异常暴涨，继续保持。'
+        }</p>
+      </div>
+    `;
+  } else {
+    adviceBodyHtml = `
+      <div class="advice-list">
+        ${savings.activeAdvice
+          .map((item, idx) => {
+            const act = item.action || {};
+            let actionBtn = '';
+            if (act.type === 'filter') {
+              actionBtn = `<button type="button" class="btn btn-ink advice-act-btn" data-advice-action="filter" data-advice-cat="${escapeHtml(act.category || '')}" data-advice-kw="${escapeHtml(act.keyword || '')}">${escapeHtml(act.label)}${iconSvg('arrowRight', 15)}</button>`;
+            } else if (act.type === 'set-budget') {
+              actionBtn = `<button type="button" class="btn btn-primary advice-act-btn" data-advice-action="set-budget" data-advice-cat="${escapeHtml(act.category || '')}" data-advice-budget="${Number(act.suggestedBudget) || 0}">${iconSvg('check', 15)}<span>${escapeHtml(act.label)}</span></button>`;
+            } else if (act.type === 'goto-budget') {
+              actionBtn = `<button type="button" class="btn btn-ink advice-act-btn" data-goto="budget">${escapeHtml(act.label)}${iconSvg('arrowRight', 15)}</button>`;
+            }
+            let saveTag = '';
+            if (item.potentialSaveCents > 0) {
+              const tagPrefix =
+                item.kind === 'goal'
+                  ? '目标缺口'
+                  : item.kind === 'forecast'
+                    ? '预计超支'
+                    : '可省约';
+              const tagCls =
+                item.kind === 'goal' || item.kind === 'forecast'
+                  ? 'advice-save-tag is-warn'
+                  : 'advice-save-tag';
+              saveTag = `<span class="${tagCls}">${tagPrefix} ${moneyText(item.potentialSaveCents, hide)}</span>`;
+            }
+
+            return `
+              <article class="advice-card is-${escapeHtml(item.priority)}" data-rise style="--i:${Math.min(idx + 1, 5)}">
+                <div class="advice-card-head">
+                  <h3 class="advice-title">${escapeHtml(item.title)}</h3>
+                  ${saveTag}
+                </div>
+                <p class="advice-detail">${escapeHtml(item.detail)}</p>
+                <div class="advice-actions">
+                  ${actionBtn}
+                  <button type="button" class="text-link-btn advice-dismiss-btn" data-dismiss-advice="${escapeHtml(item.id)}">本月不再提示</button>
+                </div>
+              </article>
+            `;
+          })
+          .join('')}
+      </div>
+    `;
+  }
+
+  const restoreHtml =
+    savings.dismissedCount > 0
+      ? `
+        <div class="filter-meta-row">
+          <span>本月已忽略 ${savings.dismissedCount} 条建议</span>
+          <button type="button" id="restoreAdviceBtn" class="text-link-btn">${iconSvg('undo', 14)} 恢复全部</button>
+        </div>
+      `
+      : '';
+
+  return `
+    <section id="savingsSection" class="editorial-split">
+      <aside class="axis-aside" data-rise style="--i:2">
+        <div class="savings-summary-card ${s.goalStatus === 'at-risk' ? 'is-over' : ''}">
+          <div class="tile-figure">${s.isColdStart ? '待解锁' : moneyText(s.potentialSaveCents, hide)}</div>
+          <div class="tile-label">
+            <span>${formatMonthLabel(state.month)}潜在可省空间</span>
+            <span>纯本地规则计算</span>
+          </div>
+          <div class="ratio-bar" role="img" aria-label="刚性与弹性支出比例">
+            <div class="ratio-fixed" style="width:${s.fixedPct}%"></div>
+            <div class="ratio-flex" style="width:${s.flexiblePct}%"></div>
+          </div>
+          <div class="tile-foot">
+            <span>刚性 ${s.fixedPct}%（${moneyText(s.fixedCents, hide)}）</span>
+            <span>弹性 ${s.flexiblePct}%（${moneyText(s.flexibleCents, hide)}）</span>
+          </div>
+        </div>
+
+        <form id="savingGoalForm" class="goal-box">
+          <label class="field-label" for="savingGoalInput">本月存钱目标（元，留空或 0 不设）</label>
+          <div class="nickname-form">
+            <input
+              id="savingGoalInput"
+              type="number"
+              min="0"
+              step="100"
+              inputmode="decimal"
+              placeholder="例如：3000"
+              value="${prefs.savingGoal || ''}"
+            />
+            <button type="submit" class="btn btn-primary">设定</button>
+          </div>
+          <p class="personal-desc" style="margin:8px 0 0;">${goalFeedback}</p>
+        </form>
+
+        <div class="fixed-config-box">
+          <span class="field-label">刚性 / 弹性分类自定义（点击切换）</span>
+          <div class="fixed-toggle-grid">${fixedGridHtml}</div>
+        </div>
+      </aside>
+
+      <div class="axis-panel" data-rise style="--i:3">
+        <div class="hero-top-row">
+          <h2 class="section-heading">省钱建议</h2>
+          <span class="hero-month-text">${
+            s.isColdStart
+              ? '等待更多流水'
+              : `${savings.activeAdvice.length} 条可行动项`
+          }</span>
+        </div>
+        ${adviceBodyHtml}
+        ${restoreHtml}
       </div>
     </section>
   `;

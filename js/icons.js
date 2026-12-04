@@ -21,6 +21,10 @@ const ICON_PATHS = {
   eyeOff: '<path d="M3 3l14 14M8.4 8.5A2.2 2.2 0 0 0 11.5 11.6M5.2 6.2C3.5 7.6 2.5 10 2.5 10s3 5 7.5 5c1.5 0 2.8-.4 4-1.1M8.2 5.2c.6-.1 1.2-.2 1.8-.2 4.5 0 7.5 5 7.5 5s-.8 1.4-2.2 2.7"/>',
   lock: '<rect x="4" y="9" width="12" height="8"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/>',
   backspace: '<path d="M7 5h10v10H7l-4-5 4-5zM10 8l4 4M14 8l-4 4"/>',
+  spark: '<path d="M10 2.5v15M2.5 10h15M5 5l10 10M15 5L5 15"/>',
+  check: '<path d="M4 10.5l4 4 8-9"/>',
+  undo: '<path d="M5 7h7a4 4 0 1 1 0 8H7M8 4L5 7l3 3"/>',
+  target: '<circle cx="10" cy="10" r="6.5"/><circle cx="10" cy="10" r="2.5"/>',
   // Expense categories
   food: '<path d="M6 3v14M9 3v5a2 2 0 0 1-3 0V3M14 3v14M14 3c2 1 2.5 4 2.5 6H14"/>',
   transport: '<rect x="4" y="4" width="12" height="10"/><path d="M4 10h12M7 14l-1.5 3M13 14l1.5 3"/>',

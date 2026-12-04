@@ -1,34 +1,109 @@
-// Single-user personal preferences: nickname, privacy amount mask, theme, PIN hash, backup reminder
+// Single-user personal preferences: nickname, privacy mask, theme, PIN hash, savings config
 const PREFS_KEY = 'bill.prefs';
 const THEME_KEY = 'bill.theme';
+
+export const DEFAULT_FIXED_CATEGORIES = ['住房', '医疗', '通讯', '教育'];
 
 const DEFAULT_PREFS = {
   nickname: '',
   hideAmounts: false,
   pinHash: '',
-  lastBackupAt: 0
+  lastBackupAt: 0,
+  savingGoal: 0,
+  fixedCategories: DEFAULT_FIXED_CATEGORIES,
+  dismissedAdvice: {}
 };
+
+function normalizeFixedCategories(list) {
+  if (!Array.isArray(list)) return [...DEFAULT_FIXED_CATEGORIES];
+  return Array.from(
+    new Set(list.map((x) => String(x || '').trim()).filter(Boolean))
+  );
+}
+
+function normalizeDismissed(map) {
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return {};
+  const clean = {};
+  for (const [ym, ids] of Object.entries(map)) {
+    if (!/^\d{4}-\d{2}$/.test(ym) || !Array.isArray(ids)) continue;
+    const valid = Array.from(new Set(ids.map((x) => String(x || '').trim()).filter(Boolean)));
+    if (valid.length) clean[ym] = valid;
+  }
+  return clean;
+}
 
 export function getPrefs() {
   try {
     const raw = localStorage.getItem(PREFS_KEY);
-    if (!raw) return { ...DEFAULT_PREFS };
+    if (!raw) {
+      return {
+        ...DEFAULT_PREFS,
+        fixedCategories: [...DEFAULT_FIXED_CATEGORIES],
+        dismissedAdvice: {}
+      };
+    }
     const parsed = JSON.parse(raw);
     return {
       nickname: typeof parsed?.nickname === 'string' ? parsed.nickname.trim().slice(0, 24) : '',
       hideAmounts: Boolean(parsed?.hideAmounts),
       pinHash: typeof parsed?.pinHash === 'string' ? parsed.pinHash : '',
-      lastBackupAt: Number(parsed?.lastBackupAt) || 0
+      lastBackupAt: Number(parsed?.lastBackupAt) || 0,
+      savingGoal: Math.max(0, Math.round((Number(parsed?.savingGoal) || 0) * 100) / 100),
+      fixedCategories: parsed?.fixedCategories
+        ? normalizeFixedCategories(parsed.fixedCategories)
+        : [...DEFAULT_FIXED_CATEGORIES],
+      dismissedAdvice: normalizeDismissed(parsed?.dismissedAdvice)
     };
   } catch {
-    return { ...DEFAULT_PREFS };
+    return {
+      ...DEFAULT_PREFS,
+      fixedCategories: [...DEFAULT_FIXED_CATEGORIES],
+      dismissedAdvice: {}
+    };
   }
 }
 
 export function updatePrefs(patch) {
-  const next = { ...getPrefs(), ...patch };
+  const cur = getPrefs();
+  const next = {
+    ...cur,
+    ...patch
+  };
+  if (patch && 'savingGoal' in patch) {
+    next.savingGoal = Math.max(0, Math.round((Number(patch.savingGoal) || 0) * 100) / 100);
+  }
+  if (patch && 'fixedCategories' in patch) {
+    next.fixedCategories = normalizeFixedCategories(patch.fixedCategories);
+  }
+  if (patch && 'dismissedAdvice' in patch) {
+    next.dismissedAdvice = normalizeDismissed(patch.dismissedAdvice);
+  }
   localStorage.setItem(PREFS_KEY, JSON.stringify(next));
   return next;
+}
+
+export function toggleFixedCategory(category) {
+  const cur = getPrefs();
+  const set = new Set(cur.fixedCategories);
+  if (set.has(category)) set.delete(category);
+  else set.add(category);
+  return updatePrefs({ fixedCategories: Array.from(set) });
+}
+
+export function dismissAdviceForMonth(ym, adviceId) {
+  const cur = getPrefs();
+  const map = { ...cur.dismissedAdvice };
+  const list = new Set(map[ym] || []);
+  list.add(adviceId);
+  map[ym] = Array.from(list);
+  return updatePrefs({ dismissedAdvice: map });
+}
+
+export function restoreDismissedAdvice(ym) {
+  const cur = getPrefs();
+  const map = { ...cur.dismissedAdvice };
+  delete map[ym];
+  return updatePrefs({ dismissedAdvice: map });
 }
 
 export function getThemePref() {

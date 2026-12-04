@@ -17,8 +17,12 @@ import {
   getPrefs,
   updatePrefs,
   setThemePref,
-  isDarkActive
+  isDarkActive,
+  toggleFixedCategory,
+  dismissAdviceForMonth,
+  restoreDismissedAdvice
 } from './prefs.js';
+import { analyzeSavings } from './savings.js';
 import { createPinLockController } from './lock.js';
 import {
   formatMonthLabel,
@@ -135,11 +139,22 @@ function render() {
   const monthRecs = allRecords.filter((r) => r.date.startsWith(state.month));
   const budget = getBudget();
   const prefs = getPrefs();
+  const savings = analyzeSavings({
+    allRecords,
+    month: state.month,
+    budget,
+    config: {
+      savingGoal: prefs.savingGoal,
+      fixedCategories: prefs.fixedCategories,
+      dismissedIds: prefs.dismissedAdvice?.[state.month] || []
+    },
+    hideAmounts: prefs.hideAmounts
+  });
 
   if (state.tab === 'list') {
-    els.mainView.innerHTML = renderListView({ state, allRecords, monthRecs, budget, prefs });
+    els.mainView.innerHTML = renderListView({ state, allRecords, monthRecs, budget, prefs, savings });
   } else if (state.tab === 'stats') {
-    els.mainView.innerHTML = renderStatsView({ state, allRecords, monthRecs, prefs, shiftMonth });
+    els.mainView.innerHTML = renderStatsView({ state, allRecords, monthRecs, prefs, shiftMonth, savings });
   } else if (state.tab === 'budget') {
     els.mainView.innerHTML = renderBudgetView({ state, monthRecs, budget, prefs });
   } else if (state.tab === 'settings') {
@@ -224,19 +239,24 @@ async function handleCsvFile(file) {
 
 function loadSampleRecords() {
   const ym = state.month;
+  const prevYm = shiftMonth(ym, -1);
   const samples = [
+    { type: 'expense', amount: 180, category: '购物', note: '日用收纳', date: `${prevYm}-12T15:00`, source: 'wechat', extId: `demo-${prevYm}-1` },
+    { type: 'expense', amount: 2600, category: '住房', note: '上月房租', date: `${prevYm}-01T10:30`, source: 'alipay', extId: `demo-${prevYm}-2` },
     { type: 'income', amount: 12800, category: '工资', note: '月度薪资入账', date: `${ym}-01T10:00`, source: 'manual', extId: `demo-${ym}-1` },
     { type: 'expense', amount: 2600, category: '住房', note: '本月房租与物业费', date: `${ym}-01T10:30`, source: 'alipay', extId: `demo-${ym}-2` },
-    { type: 'expense', amount: 42.5, category: '餐饮', note: '美团外卖 · 牛肉饭套餐', date: `${ym}-02T12:20`, source: 'wechat', extId: `demo-${ym}-3` },
-    { type: 'expense', amount: 18.0, category: '交通', note: '地铁通勤往返', date: `${ym}-02T18:45`, source: 'alipay', extId: `demo-${ym}-4` },
-    { type: 'expense', amount: 189.0, category: '购物', note: '日用家居补货', date: `${ym}-03T20:15`, source: 'wechat', extId: `demo-${ym}-5` },
-    { type: 'expense', amount: 28.0, category: '餐饮', note: '瑞幸拿铁两杯', date: `${ym}-04T09:10`, source: 'wechat', extId: `demo-${ym}-6` },
-    { type: 'income', amount: 88.0, category: '红包', note: '好友聚餐回款', date: `${ym}-04T14:20`, source: 'wechat', extId: `demo-${ym}-7` },
-    { type: 'expense', amount: 64.0, category: '娱乐', note: '周末电影票', date: `${ym}-04T19:30`, source: 'manual', extId: `demo-${ym}-8` }
+    { type: 'expense', amount: 19.9, category: '餐饮', note: '瑞幸咖啡 · 生椰拿铁', date: `${ym}-01T09:10`, source: 'wechat', extId: `demo-${ym}-3` },
+    { type: 'expense', amount: 42.5, category: '餐饮', note: '美团外卖 · 牛肉饭套餐', date: `${ym}-02T12:20`, source: 'wechat', extId: `demo-${ym}-4` },
+    { type: 'expense', amount: 18.0, category: '交通', note: '地铁通勤往返', date: `${ym}-02T18:45`, source: 'alipay', extId: `demo-${ym}-5` },
+    { type: 'expense', amount: 19.9, category: '餐饮', note: '瑞幸咖啡 · 冰美式', date: `${ym}-03T09:05`, source: 'wechat', extId: `demo-${ym}-6` },
+    { type: 'expense', amount: 349.0, category: '购物', note: '蓝牙耳机与家居补货', date: `${ym}-03T20:15`, source: 'wechat', extId: `demo-${ym}-7` },
+    { type: 'expense', amount: 22.0, category: '餐饮', note: '瑞幸咖啡 · 丝绒拿铁', date: `${ym}-04T09:10`, source: 'wechat', extId: `demo-${ym}-8` },
+    { type: 'income', amount: 88.0, category: '红包', note: '好友聚餐回款', date: `${ym}-04T14:20`, source: 'wechat', extId: `demo-${ym}-9` },
+    { type: 'expense', amount: 64.0, category: '娱乐', note: '周末电影票', date: `${ym}-04T19:30`, source: 'manual', extId: `demo-${ym}-10` }
   ];
   const { added } = bulkAdd(samples);
   if (!getBudget().monthly) {
-    setBudget({ monthly: 4000, byCategory: { 餐饮: 1200, 购物: 800 } });
+    setBudget({ monthly: 4000, byCategory: { 餐饮: 1200 } });
   }
   showToast(added ? `已载入 ${added} 条示例账单` : '示例账单已存在');
   render();
@@ -379,6 +399,59 @@ els.deleteBtn.addEventListener('click', () => {
 
 // Main view delegated interactions
 els.mainView.addEventListener('click', (e) => {
+  const gotoSavings = e.target.closest('[data-goto-savings]');
+  if (gotoSavings) {
+    window.location.hash = '#stats';
+    setTimeout(() => {
+      document.getElementById('savingsSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+    return;
+  }
+
+  const dismissBtn = e.target.closest('[data-dismiss-advice]');
+  if (dismissBtn) {
+    dismissAdviceForMonth(state.month, dismissBtn.dataset.dismissAdvice);
+    showToast('本月已忽略该建议', 2400);
+    render();
+    return;
+  }
+
+  const fixedBtn = e.target.closest('[data-toggle-fixed-cat]');
+  if (fixedBtn) {
+    const cat = fixedBtn.dataset.toggleFixedCat;
+    const updated = toggleFixedCategory(cat);
+    const isNowFixed = updated.fixedCategories.includes(cat);
+    showToast(`已将「${cat}」标记为${isNowFixed ? '刚性' : '弹性'}支出`, 2000);
+    render();
+    return;
+  }
+
+  const adviceBtn = e.target.closest('[data-advice-action]');
+  if (adviceBtn) {
+    const act = adviceBtn.dataset.adviceAction;
+    if (act === 'filter') {
+      state.filterType = 'expense';
+      state.filterCategory = adviceBtn.dataset.adviceCat || 'all';
+      state.search = adviceBtn.dataset.adviceKw || '';
+      window.location.hash = '#list';
+      return;
+    }
+    if (act === 'set-budget') {
+      const cat = adviceBtn.dataset.adviceCat;
+      const limit = Number(adviceBtn.dataset.adviceBudget) || 0;
+      if (cat && limit > 0) {
+        const cur = getBudget();
+        setBudget({
+          monthly: cur.monthly,
+          byCategory: { ...cur.byCategory, [cat]: limit }
+        });
+        showToast(`已将「${cat}」月预算设为 ¥${limit}`, 3000);
+        render();
+      }
+      return;
+    }
+  }
+
   const gotoBtn = e.target.closest('[data-goto]');
   if (gotoBtn) {
     window.location.hash = `#${gotoBtn.dataset.goto}`;
@@ -451,10 +524,18 @@ els.mainView.addEventListener('click', (e) => {
   } else if (targetId === 'cancelImportBtn') {
     state.pendingImport = null;
     render();
+  } else if (targetId === 'restoreAdviceBtn') {
+    restoreDismissedAdvice(state.month);
+    showToast('已恢复本月所有省钱建议');
+    render();
   } else if (targetId === 'exportJsonBtn') {
     const d = new Date();
     const stamp = `${d.getFullYear()}${twoDigit(d.getMonth() + 1)}${twoDigit(d.getDate())}`;
-    downloadFile(`bill-backup-${stamp}.json`, exportJSON());
+    const prefs = getPrefs();
+    downloadFile(
+      `bill-backup-${stamp}.json`,
+      exportJSON({ savingGoal: prefs.savingGoal, fixedCategories: prefs.fixedCategories })
+    );
     updatePrefs({ lastBackupAt: Date.now() });
     showToast('已导出 JSON 备份文件');
     render();
@@ -516,7 +597,13 @@ els.mainView.addEventListener('change', async (e) => {
     if (!file) return;
     try {
       const text = await file.text();
-      const { count } = importJSON(text);
+      const { count, savingsConfig } = importJSON(text);
+      if (savingsConfig) {
+        updatePrefs({
+          savingGoal: savingsConfig.savingGoal,
+          fixedCategories: savingsConfig.fixedCategories
+        });
+      }
       showToast(`已恢复 ${count} 条账单记录`);
       render();
     } catch (err) {
@@ -569,6 +656,15 @@ els.mainView.addEventListener('submit', (e) => {
     const nickname = (document.getElementById('nicknameInput')?.value || '').trim().slice(0, 20);
     updatePrefs({ nickname });
     showToast(nickname ? `已设置首页称呼为「${nickname}」` : '已清空称呼');
+    render();
+    return;
+  }
+
+  if (e.target.id === 'savingGoalForm') {
+    e.preventDefault();
+    const goal = Math.max(0, Number(document.getElementById('savingGoalInput')?.value) || 0);
+    updatePrefs({ savingGoal: goal });
+    showToast(goal > 0 ? `已设定本月存钱目标 ¥${goal}` : '已取消存钱目标');
     render();
   }
 });

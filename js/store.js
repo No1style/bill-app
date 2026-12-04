@@ -150,17 +150,22 @@ export function setBudget(budget) {
   return normalized;
 }
 
-export function exportJSON() {
-  return JSON.stringify(
-    {
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      records: getRecords(),
-      budget: getBudget()
-    },
-    null,
-    2
-  );
+export function exportJSON(savingsConfig = null) {
+  const payload = {
+    version: 2,
+    exportedAt: new Date().toISOString(),
+    records: getRecords(),
+    budget: getBudget()
+  };
+  if (savingsConfig && typeof savingsConfig === 'object') {
+    payload.savingsConfig = {
+      savingGoal: Math.max(0, Number(savingsConfig.savingGoal) || 0),
+      fixedCategories: Array.isArray(savingsConfig.fixedCategories)
+        ? savingsConfig.fixedCategories
+        : []
+    };
+  }
+  return JSON.stringify(payload, null, 2);
 }
 
 export function importJSON(text) {
@@ -174,7 +179,11 @@ export function importJSON(text) {
   if (parsed && !Array.isArray(parsed) && parsed.budget) {
     setBudget(parsed.budget);
   }
-  return { count: normalized.length };
+  const savingsConfig =
+    parsed && !Array.isArray(parsed) && parsed.savingsConfig && typeof parsed.savingsConfig === 'object'
+      ? parsed.savingsConfig
+      : null;
+  return { count: normalized.length, savingsConfig };
 }
 
 export function clearAll() {

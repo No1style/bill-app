@@ -1,4 +1,4 @@
-const CACHE = 'bill-v3';
+const CACHE = 'bill-v4';
 
 const ASSETS = [
   './',
@@ -15,6 +15,7 @@ const ASSETS = [
   './js/charts.js',
   './js/prefs.js',
   './js/lock.js',
+  './js/savings.js',
   './js/views.js',
   './js/app.js'
 ];
